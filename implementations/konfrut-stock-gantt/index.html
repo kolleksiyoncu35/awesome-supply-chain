@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Konfrut stok ve sevkiyat Gantt</title>
+<meta name="claude:search" content="Sürükle-bırak stok ve sevkiyat Gantt panosu: yoldaki araç bloklarını zaman ekseninde kaydırınca ürün bazında stok projeksiyonu, kritik stok uyarısı ve üretim duruş riski anında yeniden hesaplanır. Gecikme senaryolarını karşılaştırma, geri alma ve başlangıç planına dönme içerir. Sentetik DEMO verisiyle çalışır; ERP/lojistik verisine bağlanacak veri sözleşmesi vardır.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;0,900;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Hammadde stok ve sevkiyat planı</h1>
+    <p>Fabrika bazında stok, yoldaki araçlar, ETA'lar ve 72 saatlik üretim sürekliliği</p>
+  </div>
+  <div class="src">
+    <span id="src-badge" class="demo">DEMO VERİ</span>
+    <small id="src-meta">Yükleniyor…</small>
+  </div>
+</header>
+
+<main>
+  <div id="src-error" class="al red" hidden></div>
+  <div id="issues" class="al amber" hidden></div>
+
+  <section class="kpis" aria-label="Özet göstergeler">
+    <div class="kpi" id="k-gate"><div class="l">Fabrika önündeki araç</div><div class="v">—</div><div class="s"></div></div>
+    <div class="kpi" id="k-transit"><div class="l">Yoldaki araç</div><div class="v">—</div><div class="s"></div></div>
+    <div class="kpi" id="k-onhand"><div class="l">Fabrikada bekleyen hammadde</div><div class="v">—</div><div class="s"></div></div>
+    <div class="kpi" id="k-transit-t"><div class="l">Yoldaki hammadde</div><div class="v">—</div><div class="s"></div></div>
+    <div class="kpi" id="k-cover"><div class="l">Mevcut stokla üretim süresi</div><div class="v">—</div><div class="s"></div></div>
+    <div class="kpi" id="k-risk"><div class="l">72 saatte üretim riski olan ürün grupları</div><div class="v">—</div><div class="s"></div></div>
+    <div class="kpi" id="k-stop"><div class="l">Tahmini üretim duruş riski</div><div class="v">—</div><div class="s"></div></div>
+  </section>
+
+  <section class="card bar" aria-label="Senaryo ve görünüm">
+    <div class="grp" role="group" aria-label="Senaryo">
+      <span>Senaryo</span>
+      <button data-scn="base">Mevcut plan</button>
+      <button data-scn="d6">+6 sa gecikme</button>
+      <button data-scn="d12">+12 sa gecikme</button>
+      <button data-scn="d24">+24 sa gecikme</button>
+      <button data-scn="manual">Manuel plan<span id="manual-n"></span></button>
+    </div>
+    <div class="grp">
+      <button id="undo" title="Geri al (Ctrl+Z)">Geri al</button>
+      <button id="redo" title="Yinele (Ctrl+Y)">Yinele</button>
+      <button id="reset" title="Tüm değişiklikleri sil, mevcut plana dön">Başlangıç planına dön</button>
+    </div>
+    <div class="grp" role="group" aria-label="Zaman ölçeği">
+      <span>Ölçek</span>
+      <button data-view="hourly">Saatlik</button>
+      <button data-view="daily">24 saatlik (3 gün)</button>
+    </div>
+    <div class="grp">
+      <label class="check"><input type="checkbox" id="planned"> Gri (planlanan) sevkiyatları projeksiyona dahil et</label>
+      <select id="factory" aria-label="Fabrika filtresi"><option value="all">Tüm fabrikalar</option></select>
+    </div>
+  </section>
+
+  <section class="alerts" id="alerts" aria-live="polite"></section>
+
+  <section class="card">
+    <div class="g-title">
+      <h2>Stok ve sevkiyat zaman çizelgesi · <span id="scn-now">Mevcut plan</span></h2>
+      <p>Mavi blokları sürükleyerek ETA'yı değiştirin (15 dk adım, Shift ile 1 dk). Bloğa tıklayınca detay açılır; odaktaki blok ok tuşlarıyla kaydırılır.</p>
+    </div>
+    <div id="gantt" class="gantt">
+      <div class="g-scroll">
+        <div class="g-inner">
+          <div class="g-head"><div class="g-corner">Ürün grubu · fabrika</div><div class="g-axis"></div></div>
+          <div class="g-body"></div>
+        </div>
+      </div>
+      <div class="g-guide"><span></span></div>
+      <div class="g-tip" hidden></div>
+    </div>
+    <div class="legend">
+      <span><i class="lg-stock"></i>Fabrikada mevcut, kullanılabilir stok</span>
+      <span><i class="lg-transit"></i>Yoldaki sevkiyat (sürüklenebilir; sol kenar = ETA)</span>
+      <span><i class="lg-plan"></i>Zirai onaylı, araç organizasyonu süren</span>
+      <span><i class="lg-crit"></i>Kritik stok / üretim riski</span>
+      <span><i class="lg-stop"></i>Stok yok, üretim durur</span>
+      <span><i class="lg-now"></i>Şimdi (düz çizgi, dolu etiket)</span>
+      <span><i class="lg-out"></i>Stok tükenme noktası (kesikli çizgi, ✕)</span>
+      <span><i class="lg-line"></i>Stok projeksiyonu · <i class="lg-safety"></i>emniyet stoğu</span>
+    </div>
+  </section>
+
+  <section class="card cmp">
+    <h2>Senaryo karşılaştırma</h2>
+    <p>Aynı veriyle beş planın 72 saatlik sonucu. Sütun başlığına tıklayınca o senaryo Gantt'ta açılır. Gecikmeler yoldaki ve planlanan tüm sevkiyatlara uygulanır.</p>
+    <div class="scroll" id="compare"></div>
+  </section>
+
+  <section class="card notes">
+    <details>
+      <summary>Hesaplama kuralları ve veri kaynağı</summary>
+      <ul>
+        <li>Stok, ölçüm zamanından itibaren saatlik tüketimle doğrusal azalır; sıfırın altına inmez. Sıfırda üretim durur, kayıp üretim = duruş saati × saatlik tüketim.</li>
+        <li>Yoldaki sevkiyat, varış (ETA) anına kadar stoğa eklenmez; varışta tonajın tamamı eklenir. Birden fazla varış kümülatif hesaplanır.</li>
+        <li>Fabrika önündeki (kapıdaki) araçlar kullanılabilir stok sayılır. ETA'sı geçmiş ama ulaşmamış araçlar "şimdi" varmış kabul edilir ve uyarı verilir.</li>
+        <li>Kritik uyarı: stok emniyet stoğunun altına indiğinde. Simülasyon ufku 72 saattir; ufuk dışındaki varışlar hesaba girmez.</li>
+        <li>Manuel plan, kaynak sistem ETA'sına göre fark (offset) olarak tutulur; kaynak veri asla değiştirilmez.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Kendi verinizi deneyin (JSON yapıştır)</summary>
+      <p>Veri sözleşmesi README'dedir: <code>{"stockPositions":[…],"shipments":[…]}</code>. Uymayan kayıtlar reddedilir ve listelenir, tahminle doldurulmaz.</p>
+      <textarea id="json-in" rows="6" spellcheck="false" aria-label="JSON veri"></textarea>
+      <div class="grp"><button id="json-load">Yükle</button><button id="json-demo">DEMO veriye dön</button><span id="json-msg" class="muted"></span></div>
+    </details>
+  </section>
+</main>
+
+<aside id="drawer" class="drawer" hidden aria-label="Sevkiyat detayı">
+  <button class="close" aria-label="Kapat">Kapat ✕</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<div id="toast" class="toast" hidden role="status"><span id="toast-msg"></span><button id="toast-undo">Geri al</button></div>
+
+<footer>Konfrut Tarım A.Ş. · Tedarik Zinciri Yönetimi · Prototip</footer>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

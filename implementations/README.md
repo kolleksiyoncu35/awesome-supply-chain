@@ -16,6 +16,12 @@ Curated collection of open-source implementations, GitHub repositories, and prac
 
 ## General Supply Chain
 
+### Konfrut stock & shipment Gantt (in this repo)
+
+**Description**: Drag-and-drop Gantt prototype for factory raw-material stock, in-transit trucks and ETAs; recalculates stock projection, safety-stock warnings and production-stop risk as shipments are moved. Ships with clearly marked synthetic DEMO data and an ERP/TMS data contract.
+- **Path**: [`implementations/konfrut-stock-gantt`](konfrut-stock-gantt/)
+- **Technologies**: Vanilla JavaScript (ES modules), node:test, Playwright
+
 ### supply-chain-optimization (samirsaci)
 
 **Description**: Comprehensive supply chain optimization examples in Python

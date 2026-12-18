@@ -1,0 +1,12 @@
+{
+  "name": "konfrut-stock-gantt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Konfrut – sürükle-bırak stok ve sevkiyat Gantt modülü (DEMO verili prototip)",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/simulation.test.mjs",
+    "e2e": "node tests/e2e.mjs"
+  }
+}
