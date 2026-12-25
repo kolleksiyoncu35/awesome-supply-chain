@@ -5,15 +5,22 @@ import { HOUR_MS, STATUS } from './domain.js';
 import { stockAtTime } from './simulation.js';
 import * as f from './format.js';
 
-const CURVE_H = 70;
-const CURVE_Y = 8;
+const CURVE_H = 96;
+const CURVE_Y = 22;
 const BAR_Y = CURVE_Y + CURVE_H + 8;
-const BAR_H = 22;
-const LANE_Y = BAR_Y + BAR_H + 8;
+const BAR_H = 20;
+const LANE_Y = BAR_Y + BAR_H + 10;
 const SIZES = {
   hourly: { bw: 178, bh: 80, snap: 15 * 60e3 },
   daily: { bw: 138, bh: 66, snap: HOUR_MS },
 };
+
+// Round an axis maximum up to a short step (1, 1.5, 2, 2.5 … × 10^n) so the gridline labels are clean.
+function niceCeil(v) {
+  const p = 10 ** Math.floor(Math.log10(v));
+  const n = v / p;
+  return ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((k) => n <= k)) * p;
+}
 
 export function createGantt(root, handlers) {
   const scroll = root.querySelector('.g-scroll');
@@ -46,7 +53,7 @@ export function createGantt(root, handlers) {
     for (let t = start; t <= end; t += HOUR_MS) {
       const d = new Date(t);
       const h = d.getHours();
-      if (h === 0 || t === start) parts.push(`<div class="g-day" style="left:${x(t)}px">${f.dayLabel(t)}</div>`);
+      if (h === 0) parts.push(`<div class="g-day" style="left:${x(t)}px">${f.dayLabel(t)}</div>`);
       if (h % step === 0) parts.push(`<div class="g-hr${h === 0 ? ' mid' : ''}" style="left:${x(t)}px">${String(h).padStart(2, '0')}${pph >= 40 ? ':00' : ''}</div>`);
     }
     parts.push(`<div class="g-nowtag" style="left:${x(m.now)}px">Şimdi ${f.time(m.now)}</div>`);
@@ -65,8 +72,9 @@ export function createGantt(root, handlers) {
   function curveSVG(pos, res) {
     const w = geo.w;
     const pts = res.points.filter((p) => p.t <= m.sim.to);
-    const maxS = Math.max(pos.safetyStock * 1.6, ...pts.filter((p) => p.t >= geo.start).map((p) => p.s), 1);
-    const yMax = maxS * 1.08;
+    const peak = Math.max(pos.safetyStock * 1.6, ...pts.filter((p) => p.t >= geo.start).map((p) => p.s), 1);
+    const maxS = niceCeil(peak);
+    const yMax = maxS;
     const y = (s) => CURVE_Y + CURVE_H - (s / yMax) * CURVE_H;
     const first = Math.max(geo.start, pts[0].t);
     const seq = [{ t: first, s: stockAtTime(pts, first) }, ...pts.filter((p) => p.t > first)];
@@ -80,18 +88,21 @@ export function createGantt(root, handlers) {
       .map((a) => `<circle class="c-arr ${a.kind}" cx="${x(a.at)}" cy="${y(stockAtTime(pts, a.at))}" r="3.5"><title>${f.esc(a.id)} · +${f.tons(a.tons)} · ${f.dateTime(a.at)}</title></circle>`)
       .join('');
     const so = res.firstStockoutAt;
+    const half = maxS / 2;
     return `
-      <rect class="c-bg" x="0" y="${CURVE_Y}" width="${w}" height="${CURVE_H}"/>
+      <line class="c-grid" x1="0" x2="${w}" y1="${y(maxS)}" y2="${y(maxS)}"/>
+      <line class="c-grid" x1="0" x2="${w}" y1="${y(half)}" y2="${y(half)}"/>
       ${res.below.map((iv) => band(iv, 'c-crit')).join('')}
       ${res.stopped.map((iv) => band(iv, 'c-stop')).join('')}
       <rect class="c-beyond" x="${x(m.sim.to)}" y="${CURVE_Y}" width="${Math.max(0, w - x(m.sim.to))}" height="${CURVE_H}"/>
       <path class="c-area" d="${area}"/>
       <line class="c-safety" x1="0" x2="${w}" y1="${ys}" y2="${ys}"/>
+      <line class="c-base" x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}"/>
       <path class="c-line" d="${line}"/>
       ${dots}
       ${so ? `<path class="c-x" d="M${x(so) - 5},${y(0) - 5}l10,10m0,-10l-10,10"/>` : ''}
-      <text class="c-lab" x="${x(m.now) + 6}" y="${Math.max(CURVE_Y + 9, ys - 3)}">Emniyet stoğu ${f.tons(pos.safetyStock)}</text>
-      <text class="c-lab" x="${x(geo.start) + 4}" y="${CURVE_Y + 10}">${f.tons(maxS)}</text>`;
+      <text class="c-lab safety" x="${x(m.now) + 6}" y="${ys - 4}">Emniyet stoğu ${f.tons(pos.safetyStock)}</text>
+      ${[maxS, half].filter((v) => Math.abs(y(v) - ys) > 12).map((v) => `<text class="c-lab" x="${x(m.now) + 6}" y="${y(v) - 3}">${f.tons(v)}</text>`).join('')}`;
   }
 
   // ---------- markers & label (dynamic parts, redrawn during drag) ----------
@@ -123,16 +134,17 @@ export function createGantt(root, handlers) {
     const gate = m.data.shipments.filter((s) => s.positionId === pos.id && s.status === STATUS.AT_GATE);
     const gv = gate.reduce((s, x) => s + x.vehicleCount, 0);
     const gt = gate.reduce((s, x) => s + x.tons, 0);
+    const minTone = res.minStock <= 0 ? 'red' : res.minStock < pos.safetyStock ? 'amber' : '';
     return `
       <div class="l-f">${f.esc(pos.factoryName)}</div>
       ${badge(res)}
-      <dl>
-        <dt>Stok (ölçüm ${f.time(pos.measuredAt)})</dt><dd>${f.tons(pos.stockTons)}</dd>
-        <dt>Fabrika önünde</dt><dd>${gv ? `${gv} araç · ${f.tons(gt)}` : '—'}</dd>
-        <dt>Tüketim</dt><dd>${f.num(pos.hourlyConsumption, 1)} t/sa · ${f.num(pos.dailyConsumption)} t/gün</dd>
-        <dt>Emniyet stoğu</dt><dd>${f.tons(pos.safetyStock)}</dd>
-        <dt>Kapasite</dt><dd>${pos.capacityPerHour != null ? `${f.num(pos.capacityPerHour, 1)} t/sa` : '—'}</dd>
-        <dt>72 sa min. stok</dt><dd>${f.tons(res.minStock)}</dd>
+      <dl class="mgrid">
+        <div title="Ölçüm ${f.dateTime(pos.measuredAt)}"><dt>Stok · ${f.time(pos.measuredAt)}</dt><dd>${f.tons(pos.stockTons)}</dd></div>
+        <div><dt>Kapıda</dt><dd>${gv ? `${gv} araç · ${f.num(gt)} t` : '—'}</dd></div>
+        <div title="${f.num(pos.dailyConsumption)} t/gün"><dt>Tüketim</dt><dd>${f.num(pos.hourlyConsumption, 1)} t/sa</dd></div>
+        <div><dt>Emniyet</dt><dd>${f.tons(pos.safetyStock)}</dd></div>
+        <div><dt>Kapasite</dt><dd>${pos.capacityPerHour != null ? `${f.num(pos.capacityPerHour, 1)} t/sa` : '—'}</dd></div>
+        <div class="${minTone}"><dt>72 sa min.</dt><dd>${f.tons(res.minStock)}</dd></div>
       </dl>`;
   }
 
@@ -178,7 +190,9 @@ export function createGantt(root, handlers) {
     root.style.setProperty('--tw', `${geo.w}px`);
     const g = gridBg();
     const gridStyle = `background-size:${g.step}px 100%`;
-    const dayLines = g.days.map((d) => `<i class="g-dayline" style="left:${d}px"></i>`).join('');
+    const edges = [0, ...g.days, geo.w];
+    const dayLines = g.days.map((d) => `<i class="g-dayline" style="left:${d}px"></i>`).join('')
+      + edges.slice(0, -1).map((d, i) => (i % 2 ? `<i class="g-dayband" style="left:${d}px;width:${edges[i + 1] - d}px"></i>` : '')).join('');
 
     const groups = [];
     for (const pos of model.positions) {
@@ -191,7 +205,8 @@ export function createGantt(root, handlers) {
     for (const grp of groups) {
       const st = grp.items.map((p) => model.sim.byPosition.get(p.id).status);
       const gs = st.includes('stop') ? 'red' : st.includes('critical') ? 'amber' : 'green';
-      rows += `<div class="g-group"><div class="g-glabel"><i class="dot ${gs}"></i>${f.esc(grp.name)}</div><div class="g-gtrack"></div></div>`;
+      const gtxt = gs === 'red' ? 'Duruş riski' : gs === 'amber' ? 'Kritik stok' : 'Güvende';
+      rows += `<div class="g-group"><div class="g-glabel"><i class="dot ${gs}" aria-hidden="true"></i>${f.esc(grp.name)}<small>${grp.items.length} fabrika · ${gtxt}</small></div><div class="g-gtrack"></div></div>`;
       for (const pos of grp.items) {
         const res = model.sim.byPosition.get(pos.id);
         const items = model.data.shipments
@@ -223,7 +238,15 @@ export function createGantt(root, handlers) {
     } else if (keepCenter != null && model.reason === 'view') {
       scroll.scrollLeft = Math.max(0, x(keepCenter) - scroll.clientWidth / 2);
     }
+    cornerDate();
   }
+
+  // The day under the left edge of the timeline, so the date never scrolls out of view.
+  function cornerDate() {
+    const el = root.querySelector('#g-cdate');
+    if (el && geo) el.textContent = f.dayLabel(tAt(scroll.scrollLeft + 4));
+  }
+  scroll.addEventListener('scroll', cornerDate, { passive: true });
 
   /** Redraw only what a dragged ETA changes; blocks stay put so the pointer capture survives. */
   function updateDynamic(model) {

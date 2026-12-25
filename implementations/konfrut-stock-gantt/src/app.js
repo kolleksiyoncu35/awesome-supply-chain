@@ -94,16 +94,20 @@ function update(reason) {
   if (reason === 'preview') gantt.updateDynamic(model); else gantt.render(model);
   if (reason !== 'preview') renderCompare(st, positions);
   if (selectedId) renderDrawer(sim, baseSim);
-  $('scn-now').textContent = SCENARIOS.find((s) => s.id === st.scenarioId).label + (preview ? ' (sürükleniyor…)' : '');
+  const scLabel = SCENARIOS.find((s) => s.id === st.scenarioId).label + (preview ? ' (sürükleniyor…)' : '');
+  $('scn-now').textContent = scLabel;
+  $('scn-head').textContent = scLabel;
   void baseSum;
 }
 
-function kpi(id, value, sub, tone = '') {
+function kpi(id, value, unit, sub, tone = '') {
   const el = $(id);
-  el.className = `kpi ${tone}`;
-  el.querySelector('.v').textContent = value;
+  el.className = `kpi${el.classList.contains('big') ? ' big' : ''} ${tone}`;
+  el.querySelector('.v').innerHTML = `${f.esc(value)}${unit ? `<span class="u">${f.esc(unit)}</span>` : ''}`;
   el.querySelector('.s').textContent = sub;
 }
+
+const TONE = { high: 'red', medium: 'amber', low: 'ok' };
 
 function renderKpis(st, sim, sum, positions) {
   const ships = visibleShipments(st);
@@ -111,25 +115,37 @@ function renderKpis(st, sim, sum, positions) {
   const vc = (l) => l.reduce((a, s) => a + s.vehicleCount, 0);
   const tc = (l) => l.reduce((a, s) => a + s.tons, 0);
   const gate = by(STATUS.AT_GATE); const transit = by(STATUS.IN_TRANSIT); const planned = by(STATUS.PLANNED);
-  kpi('k-gate', `${vc(gate)} araç`, `${gate.length} sevkiyat · ${f.tons(tc(gate))}`);
-  kpi('k-transit', `${vc(transit)} araç`, `${transit.length} sevkiyat · ${planned.length} planlanan (gri)`);
+  kpi('k-gate', String(vc(gate)), 'araç', `${gate.length} sevkiyat · ${f.tons(tc(gate))}`);
+  kpi('k-transit', String(vc(transit)), 'araç', `${transit.length} sevkiyat · ${planned.length} planlanan (gri)`);
   const onHand = positions.reduce((a, p) => a + sim.byPosition.get(p.id).onHand, 0);
-  kpi('k-onhand', f.tons(onHand), 'Ölçülen stok − tüketim + fabrika önündeki araçlar');
-  kpi('k-transit-t', f.tons(tc(transit)), `+ ${f.tons(tc(planned))} planlanan (gri)`);
+  kpi('k-onhand', f.num(onHand), 't', 'Ölçülen stok − tüketim + kapıdaki araçlar');
+  kpi('k-transit-t', f.num(tc(transit)), 't', `+ ${f.tons(tc(planned))} planlanan (gri)`);
 
   let min = null;
   for (const p of positions) { const r = sim.byPosition.get(p.id); if (!min || r.coverageHours < min.h) min = { h: r.coverageHours, p }; }
-  if (min) kpi('k-cover', f.hoursAndDays(min.h), `En kısa: ${min.p.productName} · ${min.p.factoryName} (yeni araç gelmezse)`, min.h < 12 ? 'red' : min.h < 24 ? 'amber' : '');
-  else kpi('k-cover', '—', '');
+  if (min) kpi('k-cover', f.num(min.h, 1), `sa · ${f.num(min.h / 24, 1)} gün`, `En kısa: ${min.p.productName} · ${min.p.factoryName}, yeni araç gelmezse`, min.h < 12 ? 'red' : min.h < 24 ? 'amber' : '');
+  else kpi('k-cover', '—', '', '');
 
   const rp = [...sum.riskProducts.entries()];
-  kpi('k-risk', `${rp.length} / ${new Set(positions.map((p) => p.productName)).size} ürün grubu`, rp.length ? rp.map(([n, s]) => `${n} (${s === 'stop' ? 'duruş' : 'kritik'})`).join(', ') : 'Önümüzdeki 72 saatte risk yok', rp.some(([, s]) => s === 'stop') ? 'red' : rp.length ? 'amber' : '');
+  const groups = new Set(positions.map((p) => p.productName)).size;
+  kpi('k-risk', `${rp.length} / ${groups}`, 'ürün grubu', rp.length ? rp.map(([n, s]) => `${n} (${s === 'stop' ? 'duruş' : 'kritik'})`).join(', ') : 'Önümüzdeki 72 saatte risk yok', rp.some(([, s]) => s === 'stop') ? 'red' : rp.length ? 'amber' : '');
 
   const lvl = sum.level;
-  kpi('k-stop', RISK_LABEL[lvl],
-    sum.firstStockout ? `İlk duruş ${f.dateTime(sum.firstStockout.at)} (${sum.firstStockout.position.productName}) · ${f.hours(sum.stoppedHours)} · ~${f.tons(sum.lostTons)} kayıp üretim`
-      : sum.firstCritical ? `Duruş yok; kritik stok ${f.dateTime(sum.firstCritical.at)} (${sum.firstCritical.position.productName})` : 'Tüm ürünler emniyet stoğu üzerinde',
-    lvl === 'high' ? 'red' : lvl === 'medium' ? 'amber' : 'ok');
+  kpi('k-stop', RISK_LABEL[lvl], lvl === 'high' ? `· ${f.hours(sum.stoppedHours)} duruş` : '',
+    sum.firstStockout ? `İlk duruş ${f.dateTime(sum.firstStockout.at)} · ${sum.firstStockout.position.productName}, ~${f.tons(sum.lostTons)} kayıp üretim`
+      : sum.firstCritical ? `Duruş yok; ilk kritik stok ${f.dateTime(sum.firstCritical.at)} · ${sum.firstCritical.position.productName}` : 'Tüm ürünler emniyet stoğu üzerinde',
+    TONE[lvl]);
+
+  // Headline = the finding of the selected scenario.
+  const where = (x) => `${x.position.productName} · ${x.position.factoryName.replace(' (DEMO)', '')}`;
+  $('headline').textContent = sum.firstStockout
+    ? `Üretim duruşu riski: ${where(sum.firstStockout)} stoğu ${f.dateTime(sum.firstStockout.at)}'de tükeniyor`
+    : sum.firstCritical
+      ? `Duruş yok; ${where(sum.firstCritical)} ${f.dateTime(sum.firstCritical.at)}'de kritik seviyeye iniyor`
+      : 'Önümüzdeki 72 saatte tüm ürünler emniyet stoğunun üzerinde';
+  const chip = $('risk-chip');
+  chip.className = `chip ${TONE[lvl]}`;
+  chip.textContent = `Risk: ${RISK_LABEL[lvl]} · duruş ${f.hours(sum.stoppedHours)} · kritik altı ${f.num(sum.belowHours, 1)} ürün-sa`;
 }
 
 function renderAlerts(sim, sum, baseSim, positions, st) {

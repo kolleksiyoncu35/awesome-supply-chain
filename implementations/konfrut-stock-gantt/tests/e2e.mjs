@@ -16,6 +16,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
 const text = (sel) => page.locator(sel).innerText();
+const risk = async () => (await text('#k-stop .v')).split(/\s*·/)[0].trim();
 const step = async (name, fn) => { await fn(); console.log(`✓ ${name}`); };
 const BLK = '.blk[data-id="DEMO-SH-1001"]';
 const ROW = '.g-row[data-pos="CILEK@DEMO-FA"]';
@@ -28,7 +29,7 @@ try {
     assert.match(await text('#src-badge'), /DEMO VERİ/);
   });
 
-  const baseRisk = await text('#k-stop .v');
+  const baseRisk = await risk();
   await step('base plan: Çilek/Fabrika A safe, overall risk medium', async () => {
     assert.equal(baseRisk, 'Orta');
     assert.match(await text(`${ROW} .badge`), /güvende/);
@@ -47,14 +48,14 @@ try {
     await page.waitForTimeout(100);
     assert.match(await text('.g-guide span'), /\+12 sa/);
     assert.match(await text(`${ROW} .badge`), /Duruş riski/, 'row badge updates during drag');
-    assert.equal(await text('#k-stop .v'), 'Yüksek', 'KPI updates during drag');
+    assert.equal(await risk(), 'Yüksek', 'KPI updates during drag');
     await page.mouse.up();
     await page.waitForTimeout(100);
     assert.match(await text(`${BLK}`), /\+12 sa/);
     assert.equal(await page.locator(`${ROW} .g-stockout`).count(), 1, 'stock-out marker drawn');
     assert.match(await text('#alerts'), /Çilek · Fabrika A \(DEMO\):\s*stok .* tükeniyor/);
     assert.match(await text('#alerts'), /Başlangıç planına göre: duruş \+/);
-    assert.equal(await text('#k-stop .v'), 'Yüksek');
+    assert.equal(await risk(), 'Yüksek');
     assert.match(await text('#scn-now'), /Manuel plan/);
     assert.match(await text('#toast'), /DEMO-SH-1001/);
     const stopHours = await page.evaluate(() => {
@@ -71,15 +72,15 @@ try {
 
   await step('undo restores the initial plan, redo re-applies', async () => {
     await page.click('#undo');
-    assert.equal(await text('#k-stop .v'), baseRisk);
+    assert.equal(await risk(), baseRisk);
     assert.equal(await page.locator(`${ROW} .g-stockout`).count(), 0);
     await page.keyboard.press('Control+y');
-    assert.equal(await text('#k-stop .v'), 'Yüksek');
+    assert.equal(await risk(), 'Yüksek');
   });
 
   await step('"Başlangıç planına dön" resets everything', async () => {
     await page.click('#reset');
-    assert.equal(await text('#k-stop .v'), baseRisk);
+    assert.equal(await risk(), baseRisk);
     assert.match(await text('#scn-now'), /Mevcut plan/);
     assert.doesNotMatch(await text(BLK), /\+12 sa/);
     assert.ok(await page.locator('#reset').isDisabled());
@@ -87,9 +88,9 @@ try {
 
   await step('delay scenarios switch instantly', async () => {
     await page.click('.bar [data-scn="d12"]');
-    assert.equal(await text('#k-stop .v'), 'Yüksek');
+    assert.equal(await risk(), 'Yüksek');
     await page.click('.bar [data-scn="base"]');
-    assert.equal(await text('#k-stop .v'), baseRisk);
+    assert.equal(await risk(), baseRisk);
   });
 
   await step('click opens the detail panel with all shipment fields; ETA nudge works', async () => {
@@ -98,9 +99,9 @@ try {
     const d = await text('#drawer');
     for (const label of ['Shipment ID', 'Araç plakası', 'Tonaj', 'Çıkış zamanı', 'ETA (kaynak sistem)', 'Gerçek varış', 'Sevkiyat durumu']) assert.ok(d.includes(label), label);
     await page.click('[data-nudge="12"]');
-    assert.equal(await text('#k-stop .v'), 'Yüksek');
+    assert.equal(await risk(), 'Yüksek');
     await page.click('#eta-reset');
-    assert.equal(await text('#k-stop .v'), baseRisk);
+    assert.equal(await risk(), baseRisk);
     await page.keyboard.press('Escape');
     await page.waitForSelector('#drawer', { state: 'hidden' });
   });
@@ -109,7 +110,7 @@ try {
     await page.focus(BLK);
     for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowRight');
     assert.match(await text(BLK), /\+12 sa/);
-    assert.equal(await text('#k-stop .v'), 'Yüksek');
+    assert.equal(await risk(), 'Yüksek');
     await page.click('#reset');
   });
 
